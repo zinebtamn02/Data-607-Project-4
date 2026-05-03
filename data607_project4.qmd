@@ -1,0 +1,113 @@
+---
+title: "Data 607 Project 4"
+author: "Zineb Tamnat"
+format: html
+editor: visual
+---
+
+```{r}
+# install.packages(c("tm", "SnowballC", "e1071", "caret"))
+```
+
+```{r}
+library(tm)
+library(SnowballC)
+library(e1071)
+library(caret)
+```
+
+```{r}
+load_emails <- function(path, label) {
+  files <- list.files(path, full.names = TRUE)
+
+  text <- sapply(files, function(f) {
+    lines <- readLines(f, warn = FALSE, encoding = "latin1")
+    lines <- iconv(lines, from = "latin1", to = "UTF-8", sub = "")
+    paste(lines, collapse = " ")
+  })
+
+  data.frame(
+    text = text,
+    label = label,
+    stringsAsFactors = FALSE
+  )
+}
+
+ham <- load_emails("data/ham", "ham")
+spam <- load_emails("data/spam", "spam")
+
+data <- rbind(ham, spam)
+```
+
+```{r}
+corpus <- VCorpus(VectorSource(data$text))
+
+corpus <- tm_map(corpus, content_transformer(tolower))
+corpus <- tm_map(corpus, removePunctuation)
+corpus <- tm_map(corpus, removeNumbers)
+corpus <- tm_map(corpus, removeWords, stopwords("english"))
+corpus <- tm_map(corpus, stripWhitespace)
+```
+
+```{r}
+dtm <- DocumentTermMatrix(corpus, control = list(weighting = weightTfIdf))
+dtm <- removeSparseTerms(dtm, 0.99)
+```
+
+```{r}
+set.seed(123)
+
+trainIndex <- createDataPartition(data$label, p = 0.8, list = FALSE)
+
+dtm_train <- dtm[trainIndex, ]
+dtm_test  <- dtm[-trainIndex, ]
+
+train_labels <- data$label[trainIndex]
+test_labels  <- data$label[-trainIndex]
+```
+
+```{r}
+model <- naiveBayes(as.matrix(dtm_train), as.factor(train_labels))
+
+predictions <- predict(model, as.matrix(dtm_test))
+
+confusionMatrix(predictions, as.factor(test_labels))
+```
+
+The Naive Bayes model performed well on the test dataset achieving an accuracy of 95.41%. The confusion matrix shows that the model correctly classified 482 ham emails and 100 spam emails. It did not miss any spam emails but it incorrectly classified 28 ham emails as spam. This suggests that the model is effective at detecting spam although it may be somewhat strict because some legitimate emails were marked as spam.
+
+## Predicting New Emails
+
+```{r}
+new_emails <- c(
+  "Congratulations! You won a free iPhone. Click here now!",
+  "Hi Zineb, I attached the notes from today's class.",
+  "URGENT: Your account has been compromised. Verify immediately.",
+  "Can you send me the report when you get a chance?"
+)
+
+new_corpus <- VCorpus(VectorSource(new_emails))
+
+new_corpus <- tm_map(new_corpus, content_transformer(tolower))
+new_corpus <- tm_map(new_corpus, removePunctuation)
+new_corpus <- tm_map(new_corpus, removeNumbers)
+new_corpus <- tm_map(new_corpus, removeWords, stopwords("english"))
+new_corpus <- tm_map(new_corpus, stripWhitespace)
+
+new_dtm <- DocumentTermMatrix(new_corpus, control = list(dictionary = Terms(dtm)))
+
+new_predictions <- predict(model, as.matrix(new_dtm))
+
+library(knitr)
+
+kable(
+  data.frame(email = new_emails, prediction = new_predictions),
+  col.names = c("Email Text", "Prediction")
+)
+```
+
+I also tested the model on new example emails that I get. It labeled all four new messages as spam, including messages that to me sound like normal emails. This suggests that although the model performed very well on the held out test dataset, it does not generalize perfectly to very short custom examples. The model may rely on patterns from the original SpamAssassin emails which are longer and formatted differently than the short sample messages I used here.
+
+## Conclusion
+
+This project demonstrated how a Naive Bayes classifier can be used to classify emails as spam or ham using text data. The model achieved high accuracy on the test dataset correctly identifying most emails and successfully detecting all spam messages. However, when applied to new custom emails, the model classified all messages as spam. Overall, the results show that text classification using TF-IDF and Naive Bayes is effective, but model performance depends on the type and structure of the input data.
